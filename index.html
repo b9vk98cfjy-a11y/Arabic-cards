@@ -77,6 +77,16 @@
   .small{font-size:14px; color:var(--muted)}
   dialog{border:0; border-radius:16px; background:var(--card); color:var(--ink); width:min(92vw,520px); padding:16px}
   dialog::backdrop{background:rgba(0,0,0,.4)}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px}
+  .chip{background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:999px; padding:8px 12px; font-size:14px}
+  .chip.on{background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:600}
+  .chip .n{opacity:.65; font-weight:400; margin-left:5px}
+  .cat{font-size:12px; color:var(--accent); background:var(--accent-soft); border-radius:999px; padding:2px 8px; margin-top:4px; display:inline-block}
+  .list .w .en{display:block}
+  .checks label{display:flex; align-items:center; gap:10px; color:var(--ink); font-size:16px; margin:0; padding:10px 0; border-bottom:1px solid var(--line)}
+  .checks label:last-child{border-bottom:0}
+  .checks input{width:22px; height:22px; flex:none; margin:0}
+  .checks .n{margin-left:auto; color:var(--muted); font-size:14px}
 </style>
 </head>
 <body>
@@ -92,6 +102,8 @@
       <div class="stat"><b id="sWrong">0</b><span>wrong</span></div>
     </div>
     <div id="studyStart" class="panel">
+      <b>Quiz me on</b>
+      <div class="chips" id="quizCats"></div>
       <button class="primary" id="btnStart">Start random quiz</button>
       <p class="small" id="startHint" style="margin:10px 0 0"></p>
     </div>
@@ -126,6 +138,9 @@
       <input id="fEn" required autocapitalize="none">
       <label for="fNote">Note (optional — transliteration, plural, example…)</label>
       <input id="fNote">
+      <label for="fCat">Category</label>
+      <select id="fCat"></select>
+      <input id="fCatNew" class="hidden" placeholder="New category name" style="margin-top:8px">
       <div style="height:14px"></div>
       <button class="primary" type="submit">Save word</button>
     </form>
@@ -135,7 +150,11 @@
   <!-- WORDS -->
   <section id="v-words" class="hidden">
     <h1>My words</h1>
-    <input id="search" placeholder="Search Arabic or English" style="margin-bottom:12px">
+    <div class="row" style="margin-bottom:8px">
+      <input id="search" placeholder="Search">
+      <select id="listCat"></select>
+    </div>
+    <p class="small" id="listCount" style="margin:0 0 8px"></p>
     <div class="panel" style="padding:4px 12px">
       <ul class="list" id="wordList"></ul>
     </div>
@@ -151,6 +170,16 @@
         <option value="ar">Arabic → English only</option>
         <option value="en">English → Arabic only</option>
       </select>
+    </div>
+    <div class="panel">
+      <b>Starter words</b>
+      <p class="small">Beginner Modern Standard Arabic words with vowel marks and transliteration. Verbs are in the “I” form (أَكْتُبُ = I write), with the past tense in the note. Words you already have are skipped.</p>
+      <div class="checks" id="starterList"></div>
+      <div style="height:12px"></div>
+      <div class="row">
+        <button class="ghost" id="btnStarterAll">Select all</button>
+        <button class="primary" id="btnStarterAdd">Add selected</button>
+      </div>
     </div>
     <div class="panel">
       <b>Backup</b>
@@ -181,6 +210,9 @@
     <input id="eEn" required>
     <label for="eNote">Note</label>
     <input id="eNote">
+    <label for="eCat">Category</label>
+    <select id="eCat"></select>
+    <input id="eCatNew" class="hidden" placeholder="New category name" style="margin-top:8px">
     <div style="height:14px"></div>
     <div class="row">
       <button class="danger" type="button" id="eDel">Delete</button>
@@ -194,16 +226,287 @@
 <div class="toast" id="toast"></div>
 
 <script>
+const STARTER = [
+// [category, arabic, english, note]
+["Greetings & phrases","مَرْحَبًا","hello","marḥaban"],
+["Greetings & phrases","السَّلَامُ عَلَيْكُمْ","peace be upon you (hello)","as-salāmu ʿalaykum"],
+["Greetings & phrases","وَعَلَيْكُمُ السَّلَامُ","and upon you peace (reply)","wa-ʿalaykumu s-salām"],
+["Greetings & phrases","أَهْلًا وَسَهْلًا","welcome","ahlan wa-sahlan"],
+["Greetings & phrases","صَبَاحُ الْخَيْرِ","good morning","ṣabāḥ al-khayr"],
+["Greetings & phrases","صَبَاحُ النُّورِ","good morning (reply)","ṣabāḥ an-nūr"],
+["Greetings & phrases","مَسَاءُ الْخَيْرِ","good evening","masāʾ al-khayr"],
+["Greetings & phrases","مَسَاءُ النُّورِ","good evening (reply)","masāʾ an-nūr"],
+["Greetings & phrases","مَعَ السَّلَامَةِ","goodbye","maʿa s-salāma"],
+["Greetings & phrases","كَيْفَ حَالُكَ؟","how are you? (to a man)","kayfa ḥāluka · to a woman: كَيْفَ حَالُكِ؟ (ḥāluki)"],
+["Greetings & phrases","بِخَيْرٍ","fine, well","bi-khayr"],
+["Greetings & phrases","الْحَمْدُ لِلّٰهِ","praise be to God (I'm well)","al-ḥamdu li-llāh"],
+["Greetings & phrases","شُكْرًا","thank you","shukran"],
+["Greetings & phrases","عَفْوًا","you're welcome / excuse me","ʿafwan"],
+["Greetings & phrases","مِنْ فَضْلِكَ","please (to a man)","min faḍlika · to a woman: مِنْ فَضْلِكِ (faḍliki)"],
+["Greetings & phrases","نَعَمْ","yes","naʿam"],
+["Greetings & phrases","لَا","no","lā"],
+["Greetings & phrases","آسِفٌ","sorry (said by a man)","āsif · said by a woman: آسِفَةٌ (āsifa)"],
+["Greetings & phrases","اِسْمِي","my name (is)","ismī · e.g. اِسْمِي سَارَة my name is Sara"],
+["Greetings & phrases","تَشَرَّفْنَا","nice to meet you","tasharrafnā"],
+
+["Pronouns","أَنَا","I","anā"],
+["Pronouns","أَنْتَ","you (to a man)","anta"],
+["Pronouns","أَنْتِ","you (to a woman)","anti"],
+["Pronouns","هُوَ","he","huwa"],
+["Pronouns","هِيَ","she","hiya"],
+["Pronouns","نَحْنُ","we","naḥnu"],
+["Pronouns","أَنْتُمْ","you (plural)","antum"],
+["Pronouns","هُمْ","they","hum"],
+
+["Numbers","صِفْر","zero","ṣifr · ٠"],
+["Numbers","وَاحِد","one","wāḥid · ١"],
+["Numbers","اِثْنَان","two","ithnān · ٢"],
+["Numbers","ثَلَاثَة","three","thalātha · ٣"],
+["Numbers","أَرْبَعَة","four","arbaʿa · ٤"],
+["Numbers","خَمْسَة","five","khamsa · ٥"],
+["Numbers","سِتَّة","six","sitta · ٦"],
+["Numbers","سَبْعَة","seven","sabʿa · ٧"],
+["Numbers","ثَمَانِيَة","eight","thamāniya · ٨"],
+["Numbers","تِسْعَة","nine","tisʿa · ٩"],
+["Numbers","عَشَرَة","ten","ʿashara · ١٠"],
+["Numbers","عِشْرُون","twenty","ʿishrūn · ٢٠"],
+["Numbers","مِئَة","hundred","miʾa · also spelled مائة · ١٠٠"],
+["Numbers","أَلْف","thousand","alf · ١٠٠٠"],
+
+["Family & people","عَائِلَة","family","ʿāʾila · also أُسْرَة (usra)"],
+["Family & people","أُمّ","mother","umm"],
+["Family & people","أَب","father","ab"],
+["Family & people","أَخ","brother","akh"],
+["Family & people","أُخْت","sister","ukht"],
+["Family & people","اِبْن","son","ibn"],
+["Family & people","بِنْت","daughter, girl","bint"],
+["Family & people","زَوْج","husband","zawj"],
+["Family & people","زَوْجَة","wife","zawja"],
+["Family & people","جَدّ","grandfather","jadd"],
+["Family & people","جَدَّة","grandmother","jadda"],
+["Family & people","عَمّ","uncle (father's brother)","ʿamm"],
+["Family & people","خَال","uncle (mother's brother)","khāl"],
+["Family & people","عَمَّة","aunt (father's sister)","ʿamma"],
+["Family & people","خَالَة","aunt (mother's sister)","khāla"],
+["Family & people","طِفْل","child","ṭifl"],
+["Family & people","رَجُل","man","rajul"],
+["Family & people","اِمْرَأَة","woman","imraʾa"],
+["Family & people","صَدِيق","friend","ṣadīq · female friend: صَدِيقَة (ṣadīqa)"],
+
+["Body","رَأْس","head","raʾs"],
+["Body","وَجْه","face","wajh"],
+["Body","عَيْن","eye","ʿayn"],
+["Body","أُذُن","ear","udhun"],
+["Body","فَم","mouth","fam"],
+["Body","يَد","hand","yad"],
+["Body","رِجْل","leg, foot","rijl"],
+["Body","قَلْب","heart","qalb"],
+
+["Food & drink","طَعَام","food","ṭaʿām"],
+["Food & drink","مَاء","water","māʾ"],
+["Food & drink","خُبْز","bread","khubz"],
+["Food & drink","حَلِيب","milk","ḥalīb"],
+["Food & drink","قَهْوَة","coffee","qahwa"],
+["Food & drink","شَاي","tea","shāy"],
+["Food & drink","عَصِير","juice","ʿaṣīr"],
+["Food & drink","لَحْم","meat","laḥm"],
+["Food & drink","دَجَاج","chicken","dajāj"],
+["Food & drink","سَمَك","fish","samak"],
+["Food & drink","أَرُزّ","rice","aruzz"],
+["Food & drink","بَيْض","eggs","bayḍ"],
+["Food & drink","جُبْن","cheese","jubn"],
+["Food & drink","فَاكِهَة","fruit","fākiha"],
+["Food & drink","تُفَّاح","apples","tuffāḥ · one apple: تُفَّاحَة (tuffāḥa)"],
+["Food & drink","خُضَار","vegetables","khuḍār · also خُضْرَوَات (khuḍrawāt)"],
+["Food & drink","سُكَّر","sugar","sukkar"],
+["Food & drink","مِلْح","salt","milḥ"],
+["Food & drink","فُطُور","breakfast","fuṭūr"],
+["Food & drink","غَدَاء","lunch","ghadāʾ"],
+["Food & drink","عَشَاء","dinner","ʿashāʾ"],
+
+["Colours","أَحْمَر","red","aḥmar · feminine: حَمْرَاء (ḥamrāʾ)"],
+["Colours","أَزْرَق","blue","azraq · feminine: زَرْقَاء (zarqāʾ)"],
+["Colours","أَخْضَر","green","akhḍar · feminine: خَضْرَاء (khaḍrāʾ)"],
+["Colours","أَصْفَر","yellow","aṣfar · feminine: صَفْرَاء (ṣafrāʾ)"],
+["Colours","أَسْوَد","black","aswad · feminine: سَوْدَاء (sawdāʾ)"],
+["Colours","أَبْيَض","white","abyaḍ · feminine: بَيْضَاء (bayḍāʾ)"],
+["Colours","بُنِّيّ","brown","bunnī · feminine: بُنِّيَّة (bunniyya)"],
+["Colours","بُرْتُقَالِيّ","orange (colour)","burtuqālī · feminine: بُرْتُقَالِيَّة (burtuqāliyya)"],
+
+["Time & days","يَوْم","day","yawm"],
+["Time & days","أُسْبُوع","week","usbūʿ"],
+["Time & days","شَهْر","month","shahr"],
+["Time & days","سَنَة","year","sana"],
+["Time & days","سَاعَة","hour, clock, watch","sāʿa"],
+["Time & days","دَقِيقَة","minute","daqīqa"],
+["Time & days","الْيَوْم","today","al-yawm"],
+["Time & days","غَدًا","tomorrow","ghadan"],
+["Time & days","أَمْس","yesterday","ams"],
+["Time & days","الْآن","now","al-ān"],
+["Time & days","صَبَاح","morning","ṣabāḥ"],
+["Time & days","مَسَاء","evening","masāʾ"],
+["Time & days","لَيْل","night","layl"],
+["Time & days","الْأَحَد","Sunday","al-aḥad"],
+["Time & days","الِاثْنَيْن","Monday","al-ithnayn"],
+["Time & days","الثُّلَاثَاء","Tuesday","ath-thulāthāʾ"],
+["Time & days","الْأَرْبِعَاء","Wednesday","al-arbiʿāʾ"],
+["Time & days","الْخَمِيس","Thursday","al-khamīs"],
+["Time & days","الْجُمُعَة","Friday","al-jumuʿa"],
+["Time & days","السَّبْت","Saturday","as-sabt"],
+
+["Places","بَيْت","house, home","bayt"],
+["Places","غُرْفَة","room","ghurfa"],
+["Places","مَطْبَخ","kitchen","maṭbakh"],
+["Places","مَدْرَسَة","school","madrasa"],
+["Places","جَامِعَة","university","jāmiʿa"],
+["Places","مَكْتَب","office, desk","maktab"],
+["Places","مَكْتَبَة","library, bookshop","maktaba"],
+["Places","مَسْجِد","mosque","masjid"],
+["Places","سُوق","market","sūq"],
+["Places","مَطْعَم","restaurant","maṭʿam"],
+["Places","مُسْتَشْفَى","hospital","mustashfā"],
+["Places","فُنْدُق","hotel","funduq"],
+["Places","مَطَار","airport","maṭār"],
+["Places","شَارِع","street","shāriʿ"],
+["Places","مَدِينَة","city","madīna"],
+["Places","بَلَد","country","balad"],
+
+["Things","كِتَاب","book","kitāb"],
+["Things","قَلَم","pen","qalam"],
+["Things","وَرَقَة","sheet of paper","waraqa"],
+["Things","هَاتِف","phone","hātif"],
+["Things","نُقُود","money","nuqūd"],
+["Things","حَقِيبَة","bag","ḥaqība"],
+["Things","مِفْتَاح","key","miftāḥ"],
+["Things","بَاب","door","bāb"],
+["Things","نَافِذَة","window","nāfidha"],
+["Things","طَاوِلَة","table","ṭāwila"],
+["Things","كُرْسِيّ","chair","kursī"],
+["Things","سَرِير","bed","sarīr"],
+["Things","سَيَّارَة","car","sayyāra"],
+["Things","مَلَابِس","clothes","malābis"],
+
+["Nature & weather","شَمْس","sun","shams"],
+["Nature & weather","قَمَر","moon","qamar"],
+["Nature & weather","سَمَاء","sky","samāʾ"],
+["Nature & weather","مَطَر","rain","maṭar"],
+["Nature & weather","بَحْر","sea","baḥr"],
+["Nature & weather","نَهْر","river","nahr"],
+["Nature & weather","جَبَل","mountain","jabal"],
+["Nature & weather","شَجَرَة","tree","shajara"],
+
+["Verbs","أَكْتُبُ","I write","aktubu · past: كَتَبَ (kataba) he wrote"],
+["Verbs","أَقْرَأُ","I read","aqraʾu · past: قَرَأَ (qaraʾa) he read"],
+["Verbs","أَذْهَبُ","I go","adhhabu · past: ذَهَبَ (dhahaba) he went"],
+["Verbs","آكُلُ","I eat","ākulu · past: أَكَلَ (akala) he ate"],
+["Verbs","أَشْرَبُ","I drink","ashrabu · past: شَرِبَ (shariba) he drank"],
+["Verbs","أَنَامُ","I sleep","anāmu · past: نَامَ (nāma) he slept"],
+["Verbs","أَسْتَيْقِظُ","I wake up","astayqiẓu · past: اِسْتَيْقَظَ (istayqaẓa) he woke up"],
+["Verbs","أَدْرُسُ","I study","adrusu · past: دَرَسَ (darasa) he studied"],
+["Verbs","أَتَعَلَّمُ","I learn","ataʿallamu · past: تَعَلَّمَ (taʿallama) he learned"],
+["Verbs","أَعْمَلُ","I work","aʿmalu · past: عَمِلَ (ʿamila) he worked"],
+["Verbs","أَتَكَلَّمُ","I speak","atakallamu · past: تَكَلَّمَ (takallama) he spoke"],
+["Verbs","أَقُولُ","I say","aqūlu · past: قَالَ (qāla) he said"],
+["Verbs","أَفْهَمُ","I understand","afhamu · past: فَهِمَ (fahima) he understood"],
+["Verbs","أَعْرِفُ","I know","aʿrifu · past: عَرَفَ (ʿarafa) he knew"],
+["Verbs","أُحِبُّ","I love, I like","uḥibbu · past: أَحَبَّ (aḥabba) he loved"],
+["Verbs","أُرِيدُ","I want","urīdu · past: أَرَادَ (arāda) he wanted"],
+["Verbs","أَسْتَطِيعُ","I can, I am able","astaṭīʿu · past: اِسْتَطَاعَ (istaṭāʿa) he was able"],
+["Verbs","أَسْكُنُ","I live (reside)","askunu · past: سَكَنَ (sakana) he lived"],
+["Verbs","أَجْلِسُ","I sit","ajlisu · past: جَلَسَ (jalasa) he sat"],
+["Verbs","أَمْشِي","I walk","amshī · past: مَشَى (mashā) he walked"],
+["Verbs","أَدْخُلُ","I enter","adkhulu · past: دَخَلَ (dakhala) he entered"],
+["Verbs","أَخْرُجُ","I go out, I leave","akhruju · past: خَرَجَ (kharaja) he went out"],
+["Verbs","أَصِلُ","I arrive","aṣilu · past: وَصَلَ (waṣala) he arrived"],
+["Verbs","أَعُودُ","I return","aʿūdu · past: عَادَ (ʿāda) he returned"],
+["Verbs","أَفْتَحُ","I open","aftaḥu · past: فَتَحَ (fataḥa) he opened"],
+["Verbs","أُغْلِقُ","I close","ughliqu · past: أَغْلَقَ (aghlaqa) he closed"],
+["Verbs","أَرَى","I see","arā · past: رَأَى (raʾā) he saw"],
+["Verbs","أَسْمَعُ","I hear","asmaʿu · past: سَمِعَ (samiʿa) he heard"],
+["Verbs","أَسْأَلُ","I ask","asʾalu · past: سَأَلَ (saʾala) he asked"],
+["Verbs","أُسَاعِدُ","I help","usāʿidu · past: سَاعَدَ (sāʿada) he helped"],
+["Verbs","أَنْتَظِرُ","I wait","antaẓiru · past: اِنْتَظَرَ (intaẓara) he waited"],
+["Verbs","أَشْتَرِي","I buy","ashtarī · past: اِشْتَرَى (ishtarā) he bought"],
+["Verbs","أَطْبُخُ","I cook","aṭbukhu · past: طَبَخَ (ṭabakha) he cooked"],
+["Verbs","أَغْسِلُ","I wash","aghsilu · past: غَسَلَ (ghasala) he washed"],
+["Verbs","أَلْبَسُ","I wear, I put on","albasu · past: لَبِسَ (labisa) he wore"],
+["Verbs","أَلْعَبُ","I play","alʿabu · past: لَعِبَ (laʿiba) he played"],
+["Verbs","أُصَلِّي","I pray","uṣallī · past: صَلَّى (ṣallā) he prayed"],
+["Verbs","أَجِدُ","I find","ajidu · past: وَجَدَ (wajada) he found"],
+["Verbs","آخُذُ","I take","ākhudhu · past: أَخَذَ (akhadha) he took"],
+["Verbs","أُعْطِي","I give","uʿṭī · past: أَعْطَى (aʿṭā) he gave"],
+["Verbs","أَبْدَأُ","I begin","abdaʾu · past: بَدَأَ (badaʾa) he began"],
+["Verbs","أَنْسَى","I forget","ansā · past: نَسِيَ (nasiya) he forgot"],
+["Verbs","أَتَذَكَّرُ","I remember","atadhakkaru · past: تَذَكَّرَ (tadhakkara) he remembered"],
+
+["Adjectives","كَبِير","big","kabīr · feminine: كَبِيرَة"],
+["Adjectives","صَغِير","small","ṣaghīr · feminine: صَغِيرَة"],
+["Adjectives","جَدِيد","new","jadīd · feminine: جَدِيدَة"],
+["Adjectives","قَدِيم","old (things)","qadīm · feminine: قَدِيمَة"],
+["Adjectives","جَمِيل","beautiful","jamīl · feminine: جَمِيلَة"],
+["Adjectives","طَوِيل","tall, long","ṭawīl · feminine: طَوِيلَة"],
+["Adjectives","قَصِير","short","qaṣīr · feminine: قَصِيرَة"],
+["Adjectives","سَعِيد","happy","saʿīd · feminine: سَعِيدَة"],
+["Adjectives","حَزِين","sad","ḥazīn · feminine: حَزِينَة"],
+["Adjectives","جَيِّد","good","jayyid · feminine: جَيِّدَة"],
+["Adjectives","سَيِّئ","bad","sayyiʾ · feminine: سَيِّئَة"],
+["Adjectives","سَهْل","easy","sahl · feminine: سَهْلَة"],
+["Adjectives","صَعْب","difficult","ṣaʿb · feminine: صَعْبَة"],
+["Adjectives","كَثِير","many, a lot","kathīr · feminine: كَثِيرَة"],
+["Adjectives","قَلِيل","few, a little","qalīl · feminine: قَلِيلَة"],
+["Adjectives","حَارّ","hot","ḥārr · feminine: حَارَّة"],
+["Adjectives","بَارِد","cold","bārid · feminine: بَارِدَة"],
+["Adjectives","سَرِيع","fast","sarīʿ · feminine: سَرِيعَة"],
+["Adjectives","بَطِيء","slow","baṭīʾ · feminine: بَطِيئَة"],
+["Adjectives","قَرِيب","near","qarīb · feminine: قَرِيبَة"],
+["Adjectives","بَعِيد","far","baʿīd · feminine: بَعِيدَة"],
+
+["Questions","مَا","what? (before nouns)","mā · e.g. مَا اسْمُكَ؟ what is your name?"],
+["Questions","مَاذَا","what? (before verbs)","mādhā · e.g. مَاذَا تُرِيدُ؟ what do you want?"],
+["Questions","مَنْ","who?","man"],
+["Questions","أَيْنَ","where?","ayna"],
+["Questions","مَتَى","when?","matā"],
+["Questions","لِمَاذَا","why?","limādhā"],
+["Questions","كَيْفَ","how?","kayfa"],
+["Questions","كَمْ","how many? how much?","kam"],
+["Questions","أَيّ","which?","ayy"],
+["Questions","هَلْ","(starts a yes/no question)","hal · e.g. هَلْ أَنْتَ بِخَيْرٍ؟ are you well?"],
+
+["Little words","هَذَا","this (masculine)","hādhā"],
+["Little words","هَذِهِ","this (feminine)","hādhihi"],
+["Little words","هُنَا","here","hunā"],
+["Little words","هُنَاكَ","there","hunāka"],
+["Little words","وَ","and","wa · joined to the next word"],
+["Little words","لَكِنْ","but","lākin"],
+["Little words","فِي","in","fī"],
+["Little words","عَلَى","on","ʿalā"],
+["Little words","مِنْ","from","min"],
+["Little words","إِلَى","to","ilā"],
+["Little words","مَعَ","with","maʿa"],
+["Little words","جِدًّا","very","jiddan"],
+["Little words","أَيْضًا","also","ayḍan"],
+["Little words","كُلّ","all, every","kull"],
+];
+</script>
+<script>
 (() => {
   const KEY = 'arabicCards.v2';
+  const NONE = 'Uncategorised';
+  const NEWCAT = '__new__';
   const $ = id => document.getElementById(id);
 
   // ---------- storage ----------
-  function blank(){ return { words: [], settings: { dir: 'both' }, lastBackup: null }; }
+  function blank(){ return { words: [], settings: { dir: 'both', quizCats: [] }, lastBackup: null }; }
+  function migrate(d){
+    d.settings = Object.assign({ dir: 'both', quizCats: [] }, d.settings || {});
+    for (const w of d.words) { if (!w.cat) w.cat = NONE; if (w.right == null) fresh(w); }
+    return d;
+  }
   function load(){
-    try { const raw = localStorage.getItem(KEY); if (raw) return Object.assign(blank(), JSON.parse(raw)); } catch(e){}
+    try { const raw = localStorage.getItem(KEY); if (raw) return migrate(Object.assign(blank(), JSON.parse(raw))); } catch(e){}
     return blank();
   }
+  function fresh(w){ w.right = 0; w.wrong = 0; w.streak = 0; return w; }
   let db = load();
   function save(){
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e){ toast('Could not save — storage full or blocked'); }
@@ -211,24 +514,56 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
-  const norm = s => (s||'').trim().replace(/[ً-ْٰـ]/g,'').toLowerCase();
-  function fresh(w){ w.right = 0; w.wrong = 0; w.streak = 0; return w; }
+  const norm = s => (s||'').trim().replace(/[ً-ْٰـ]/g,'').replace(/[؟?]/g,'').toLowerCase();
+
+  // ---------- categories ----------
+  const STARTER_CATS = [...new Set(STARTER.map(x => x[0]))];
+  function categories(){
+    const used = [...new Set(db.words.map(w => w.cat))];
+    const order = c => { const i = STARTER_CATS.indexOf(c); return i < 0 ? 999 : i; };
+    return used.sort((a,b) => (a === NONE) - (b === NONE) || order(a) - order(b) || a.localeCompare(b));
+  }
+  function countIn(cat){ return db.words.filter(w => w.cat === cat).length; }
+  function fillCatSelect(sel, current){
+    const cats = [...new Set([...categories(), ...(current ? [current] : [])])].filter(c => c !== NONE);
+    sel.innerHTML = '';
+    const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+    add(NONE, NONE);
+    cats.forEach(c => add(c, c));
+    add(NEWCAT, '＋ New category…');
+    sel.value = current || NONE;
+  }
+  function catFrom(sel, input){
+    if (sel.value === NEWCAT) { const v = input.value.trim(); return v || NONE; }
+    return sel.value;
+  }
+  function wireCatSelect(sel, input){
+    sel.addEventListener('change', () => {
+      const isNew = sel.value === NEWCAT;
+      input.classList.toggle('hidden', !isNew);
+      if (isNew) input.focus(); else input.value = '';
+    });
+  }
 
   // ---------- random picking ----------
   // Every word can come up. Words you got wrong recently, and words you've rarely seen,
   // come up more often. Words you keep getting right come up less (but never disappear).
   function weight(w){
     const seen = w.right + w.wrong;
-    let wt = 1;
-    if (seen === 0) wt = 3;
-    wt += w.wrong * 1.5 / (seen + 1) * 4;     // error rate
-    if (w.streak < 0) wt += 3 * -w.streak;     // recently missed
-    if (w.streak > 0) wt /= (1 + w.streak * 0.6); // known well
+    let wt = seen === 0 ? 3 : 1;
+    wt += w.wrong * 6 / (seen + 1);
+    if (w.streak < 0) wt += 3 * -w.streak;
+    if (w.streak > 0) wt /= (1 + w.streak * 0.6);
     return Math.max(0.15, wt);
+  }
+  function quizPool(){
+    const sel = db.settings.quizCats.filter(c => countIn(c));
+    return sel.length ? db.words.filter(w => sel.includes(w.cat)) : db.words;
   }
   let lastId = null;
   function pick(){
-    const pool = db.words.length > 1 ? db.words.filter(w => w.id !== lastId) : db.words;
+    const all = quizPool();
+    const pool = all.length > 1 ? all.filter(w => w.id !== lastId) : all;
     const total = pool.reduce((s,w) => s + weight(w), 0);
     let r = Math.random() * total;
     for (const w of pool) { r -= weight(w); if (r <= 0) return w; }
@@ -242,7 +577,7 @@
   // ---------- quiz ----------
   let cur = null, sRight = 0, sWrong = 0;
   function startQuiz(){
-    if (!db.words.length) { toast('Add some words first'); return; }
+    if (!quizPool().length) { toast('Add some words first'); return; }
     sRight = 0; sWrong = 0; lastId = null;
     $('studyStart').classList.add('hidden'); $('studyCard').classList.remove('hidden');
     updateScore(); next();
@@ -254,11 +589,11 @@
     refresh();
   }
   function next(){
-    if (!db.words.length) { stopQuiz(); return; }
+    if (!quizPool().length) { stopQuiz(); return; }
     const w = pick(); lastId = w.id;
     cur = { id: w.id, d: pickDir() };
     const qAr = cur.d === 'ar';
-    $('dirTag').textContent = qAr ? 'What does this mean?' : 'How do you say this in Arabic?';
+    $('dirTag').textContent = (qAr ? 'What does this mean?' : 'How do you say this in Arabic?');
     $('qText').textContent = qAr ? w.ar : w.en;
     $('qText').className = 'q' + (qAr ? ' ar' : '');
     $('aText').textContent = qAr ? w.en : w.ar;
@@ -293,33 +628,62 @@
     for (const s of ['study','add','words','set']) $('v-'+s).classList.toggle('hidden', s !== v);
     document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     if (v === 'study' && !cur) refresh();
-    if (v === 'words') renderList();
+    if (v === 'add') { fillCatSelect($('fCat'), lastAddCat); $('fCatNew').classList.add('hidden'); setTimeout(() => $('fAr').focus(), 50); }
+    if (v === 'words') { renderListCats(); renderList(); }
     if (v === 'set') renderSettings();
-    if (v === 'add') setTimeout(() => $('fAr').focus(), 50);
     window.scrollTo(0,0);
   }
+  function renderQuizCats(){
+    const box = $('quizCats'); box.innerHTML = '';
+    db.settings.quizCats = db.settings.quizCats.filter(c => countIn(c));
+    const sel = db.settings.quizCats;
+    const chip = (label, n, on, fn) => {
+      const b = document.createElement('button'); b.className = 'chip' + (on ? ' on' : '');
+      b.textContent = label; const s = document.createElement('span'); s.className = 'n'; s.textContent = n; b.appendChild(s);
+      b.onclick = fn; box.appendChild(b);
+    };
+    chip('All', db.words.length, !sel.length, () => { db.settings.quizCats = []; save(); refresh(); });
+    for (const c of categories()) {
+      chip(c, countIn(c), sel.includes(c), () => {
+        const i = sel.indexOf(c); if (i < 0) sel.push(c); else sel.splice(i, 1);
+        save(); refresh();
+      });
+    }
+  }
   function refresh(){
-    $('sWords').textContent = db.words.length;
+    $('sWords').textContent = quizPool().length;
     if (!cur) { sRight = 0; sWrong = 0; $('sRight').textContent = 0; $('sWrong').textContent = 0; }
-    $('btnStart').disabled = !db.words.length;
-    if (!db.words.length) { $('studySub').textContent = 'Add your first words to get started.'; $('startHint').textContent = 'Tap “Add” below.'; }
-    else {
-      const shaky = db.words.filter(w => w.streak < 0).length;
+    renderQuizCats();
+    $('btnStart').disabled = !quizPool().length;
+    if (!db.words.length) {
+      $('studySub').textContent = 'Add your first words to get started.';
+      $('startHint').textContent = 'Tap “Add” to type words, or go to Settings → Starter words.';
+    } else {
+      const shaky = quizPool().filter(w => w.streak < 0).length;
       $('studySub').textContent = 'Random words, random direction. Words you miss come up more often.';
       $('startHint').textContent = shaky ? shaky + ' word' + (shaky === 1 ? '' : 's') + ' you missed last time will get extra practice.' : '';
     }
   }
+  function renderListCats(){
+    const sel = $('listCat'), keep = sel.value || '';
+    sel.innerHTML = '<option value="">All categories</option>';
+    for (const c of categories()) { const o = document.createElement('option'); o.value = c; o.textContent = c + ' (' + countIn(c) + ')'; sel.appendChild(o); }
+    sel.value = categories().includes(keep) ? keep : '';
+  }
   function renderList(){
-    const q = norm($('search').value);
+    const q = norm($('search').value), cat = $('listCat').value;
     const ul = $('wordList'); ul.innerHTML = '';
     const words = db.words.slice().sort((a,b)=>b.created-a.created)
+      .filter(w => !cat || w.cat === cat)
       .filter(w => !q || norm(w.ar).includes(q) || norm(w.en).includes(q) || norm(w.note).includes(q));
+    $('listCount').textContent = words.length + ' word' + (words.length === 1 ? '' : 's');
     if (!words.length) { ul.innerHTML = '<li class="empty">' + (db.words.length ? 'No matches' : 'No words yet') + '</li>'; return; }
     for (const w of words) {
       const li = document.createElement('li');
-      li.innerHTML = '<div class="w"><span class="ar"></span><span class="en"></span></div><span class="due"></span>';
+      li.innerHTML = '<div class="w"><span class="ar"></span><span class="en"></span><span class="cat"></span></div><span class="due"></span>';
       li.querySelector('.ar').textContent = w.ar;
-      li.querySelector('.en').textContent = w.en + (w.note ? ' · ' + w.note : '');
+      li.querySelector('.en').textContent = w.en;
+      li.querySelector('.cat').textContent = w.cat;
       li.querySelector('.due').textContent = (w.right + w.wrong) ? '✓' + w.right + '  ✗' + w.wrong : 'new';
       li.onclick = () => openEdit(w.id);
       ul.appendChild(li);
@@ -328,22 +692,62 @@
   function renderSettings(){
     $('dirMode').value = db.settings.dir;
     $('lastBackup').textContent = db.lastBackup ? 'Last backup: ' + new Date(db.lastBackup).toLocaleDateString() : 'No backup saved yet.';
+    renderStarter();
   }
 
+  // ---------- starter words ----------
+  function haveAr(ar){ const n = norm(ar); return db.words.some(w => norm(w.ar) === n); }
+  function renderStarter(){
+    const box = $('starterList'); box.innerHTML = '';
+    for (const c of STARTER_CATS) {
+      const items = STARTER.filter(x => x[0] === c);
+      const missing = items.filter(x => !haveAr(x[1])).length;
+      const l = document.createElement('label');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = c; cb.disabled = !missing;
+      const t = document.createElement('span'); t.textContent = c;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = missing ? missing + ' words' : 'added ✓';
+      l.append(cb, t, n); box.appendChild(l);
+    }
+  }
+  $('btnStarterAll').onclick = () => {
+    const boxes = [...document.querySelectorAll('#starterList input:not(:disabled)')];
+    const all = boxes.every(b => b.checked);
+    boxes.forEach(b => b.checked = !all);
+  };
+  $('btnStarterAdd').onclick = () => {
+    const cats = [...document.querySelectorAll('#starterList input:checked')].map(b => b.value);
+    if (!cats.length) { toast('Tick at least one category'); return; }
+    let n = 0, t = Date.now();
+    for (const [cat, ar, en, note] of STARTER) {
+      if (!cats.includes(cat) || haveAr(ar)) continue;
+      db.words.push(fresh({ id: uid(), ar, en, note, cat, created: t + n, starter: true }));
+      n++;
+    }
+    save(); renderStarter();
+    toast('Added ' + n + ' word' + (n === 1 ? '' : 's'));
+  };
+
   // ---------- add / edit ----------
+  let lastAddCat = NONE;
+  wireCatSelect($('fCat'), $('fCatNew'));
+  wireCatSelect($('eCat'), $('eCatNew'));
   $('fAr').addEventListener('input', () => {
     const v = norm($('fAr').value);
     const hit = v && db.words.find(w => norm(w.ar) === v);
-    $('dupWarn').textContent = hit ? 'You already have this word: ' + hit.en : '';
+    $('dupWarn').textContent = hit ? 'You already have this word: ' + hit.en + ' (' + hit.cat + ')' : '';
   });
   $('addForm').addEventListener('submit', e => {
     e.preventDefault();
     const ar = $('fAr').value.trim(), en = $('fEn').value.trim(), note = $('fNote').value.trim();
     if (!ar || !en) return;
-    db.words.push(fresh({ id: uid(), ar, en, note, created: Date.now() }));
+    const cat = catFrom($('fCat'), $('fCatNew'));
+    db.words.push(fresh({ id: uid(), ar, en, note, cat, created: Date.now() }));
     save();
-    $('addForm').reset(); $('dupWarn').textContent = '';
-    toast('Saved “' + en + '”');
+    lastAddCat = cat;
+    $('fAr').value = ''; $('fEn').value = ''; $('fNote').value = ''; $('fCatNew').value = '';
+    fillCatSelect($('fCat'), cat); $('fCatNew').classList.add('hidden');
+    $('dupWarn').textContent = '';
+    toast('Saved “' + en + '” in ' + cat);
     $('fAr').focus();
   });
 
@@ -351,18 +755,20 @@
   function openEdit(id){
     const w = db.words.find(w => w.id === id); if (!w) return;
     editId = id; $('eAr').value = w.ar; $('eEn').value = w.en; $('eNote').value = w.note || '';
+    fillCatSelect($('eCat'), w.cat); $('eCatNew').classList.add('hidden'); $('eCatNew').value = '';
     $('editDlg').showModal();
   }
   $('editForm').addEventListener('submit', () => {
     const w = db.words.find(w => w.id === editId); if (!w) return;
     w.ar = $('eAr').value.trim() || w.ar; w.en = $('eEn').value.trim() || w.en; w.note = $('eNote').value.trim();
-    save(); renderList(); toast('Updated');
+    w.cat = catFrom($('eCat'), $('eCatNew'));
+    save(); renderListCats(); renderList(); toast('Updated');
   });
   $('eCancel').onclick = () => $('editDlg').close();
   $('eDel').onclick = () => {
     const w = db.words.find(w => w.id === editId);
     if (w && confirm('Delete “' + w.en + '”?')) {
-      db.words = db.words.filter(x => x.id !== editId); save(); $('editDlg').close(); renderList(); toast('Deleted');
+      db.words = db.words.filter(x => x.id !== editId); save(); $('editDlg').close(); renderListCats(); renderList(); toast('Deleted');
     }
   };
   $('eReset').onclick = () => {
@@ -373,7 +779,7 @@
   // ---------- settings / backup ----------
   $('dirMode').onchange = () => { db.settings.dir = $('dirMode').value; save(); };
   $('btnExport').onclick = async () => {
-    const data = JSON.stringify({ app: 'arabic-cards', version: 2, exported: new Date().toISOString(), data: db }, null, 1);
+    const data = JSON.stringify({ app: 'arabic-cards', version: 3, exported: new Date().toISOString(), data: db }, null, 1);
     const name = 'arabic-cards-backup-' + new Date().toISOString().slice(0,10) + '.json';
     const file = new File([data], name, { type: 'application/json' });
     try {
@@ -394,8 +800,7 @@
       const d = obj && obj.data;
       if (!d || !Array.isArray(d.words)) throw new Error('bad');
       if (!confirm('Replace everything on this phone with this backup (' + d.words.length + ' words)?')) return;
-      d.words.forEach(w => { if (w.right == null) fresh(w); });
-      db = Object.assign(blank(), d); save(); renderSettings(); toast('Restored ' + d.words.length + ' words');
+      db = migrate(Object.assign(blank(), d)); save(); renderSettings(); toast('Restored ' + d.words.length + ' words');
     } catch(e) { toast('That file isn’t an Arabic Cards backup'); }
     finally { $('importFile').value = ''; }
   };
@@ -408,10 +813,12 @@
   $('flash').onclick = () => { if ($('answerBox').classList.contains('hidden')) showAnswer(); };
   document.querySelectorAll('#rateBox button').forEach(b => b.onclick = () => grade(b.dataset.g === '1'));
   $('search').addEventListener('input', renderList);
+  $('listCat').addEventListener('change', renderList);
 
   let tt; function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(()=>t.classList.remove('show'), 2200); }
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+  save();
   refresh();
 })();
 </script>
